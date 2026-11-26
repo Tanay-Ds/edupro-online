@@ -12,9 +12,26 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(
 logger = logging.getLogger(__name__)
 
 
+def _course_teacher_ratings(
+    courses_df: pd.DataFrame,
+    transactions_df: pd.DataFrame,
+    teachers_df: pd.DataFrame,
+) -> np.ndarray:
+    """Map teacher ratings to courses using the transaction teacher/course relation."""
+    course_ratings = (
+        transactions_df[["CourseID", "TeacherID"]]
+        .dropna()
+        .merge(teachers_df[["TeacherID", "TeacherRating"]], on="TeacherID", how="inner")
+        .groupby("CourseID")["TeacherRating"]
+        .mean()
+    )
+    fallback_rating = teachers_df["TeacherRating"].mean()
+    return courses_df["CourseID"].map(course_ratings).fillna(fallback_rating).to_numpy()
+
+
 class HybridCourseRecommender:
     """
-    Production-grade cluster-aware hybrid recommendation engine combining:
+    Cluster-aware hybrid recommendation engine combining:
     1. Content-based course vector similarity
     2. Learner cluster collaborative affinity
     3. Quality and rating weighting
@@ -48,7 +65,7 @@ class HybridCourseRecommender:
         # Load clustered users if available, otherwise aggregate
         try:
             self.clustered_users_df = pd.read_csv(CLUSTERED_USERS_FILE)
-        except Exception:
+        except FileNotFoundError:
             logger.warning("Clustered users file not found. Fallback to basic user dataset.")
             self.clustered_users_df = self.users_df.copy()
             self.clustered_users_df["cluster_label"] = 0
@@ -63,9 +80,9 @@ class HybridCourseRecommender:
         """
         df = self.courses_df.copy()
         
-        # Merge teacher rating if available
-        # Note: Teachers table has 60 teachers, matching courses
-        df["TeacherRating"] = self.teachers_df["TeacherRating"].values[:len(df)]
+        df["TeacherRating"] = _course_teacher_ratings(
+            df, self.txns_df, self.teachers_df
+        )
         
         # One-hot encode category
         cat_dummies = pd.get_dummies(df["CourseCategory"], prefix="cat", dtype=float)

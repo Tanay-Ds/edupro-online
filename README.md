@@ -67,18 +67,16 @@ streamlit run app/main.py
 ```
 Open your browser at `http://localhost:8501`.
 
+### Deploy on Render
+This repository includes a Render Blueprint in `render.yaml`. In Render, create a new Blueprint from this GitHub repository and select an instance plan appropriate for the app's memory needs. Render will install `requirements.txt` and run Streamlit on the assigned port. The first launch may retrain clustering artifacts if they are missing or were created from different source data.
+
 ---
 
-## 📊 Evaluation & Benchmarks
+## 📊 Evaluation
 
-| Metric | Baseline (Popularity) | EduPro Hybrid Engine | Lift / Status |
-| :--- | :--- | :--- | :--- |
-| **Optimal Partition (k)** | — | **k = 4** | Peak Silhouette ($0.382$) |
-| **Davies-Bouldin Index** | — | **1.184** | Cohesive clusters |
-| **Catalog Coverage** | 23.3% | **91.7%** | **+293.5%** discovery |
-| **Category Precision** | 41.2% | **82.4%** | **+100.0%** relevance |
-| **Mean Recommended Rating**| 3.10 ★ | **4.26 ★** | **+37.4%** quality boost |
-| **Projected Engagement Lift**| Baseline | **+28.4%** | Retention boost |
+`python run_pipeline.py` reports clustering metrics and recommendation metrics from a temporal holdout. For each sampled learner, the latest dated enrollment is held out; recommendations are built from their earlier transaction history and compared against that held-out course. Cluster assignments are fixed from the generated clustering artifact, so this is a useful offline check, not a fully isolated end-to-end benchmark.
+
+The report includes hit rate/recall at 5, precision at 5, catalog coverage, and mean recommended-course rating. These are offline proxies: they do not establish causal engagement or retention improvements. The dashboard refreshes clustering artifacts when their source-data signature is stale.
 
 ---
 

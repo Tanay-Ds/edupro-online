@@ -3,6 +3,7 @@ import logging
 import joblib
 import numpy as np
 import pandas as pd
+from json import JSONDecodeError
 from typing import Dict, Any, Tuple, List
 from sklearn.preprocessing import StandardScaler
 from sklearn.cluster import KMeans, AgglomerativeClustering
@@ -16,14 +17,57 @@ from .config import (
     ARTIFACTS_DIR,
     CLUSTERED_USERS_FILE,
     CLUSTER_SUMMARY_FILE,
+    CLUSTERING_METADATA_FILE,
     RANDOM_STATE,
     DEFAULT_N_CLUSTERS,
-    MAX_CLUSTERS_EVAL
+    MAX_CLUSTERS_EVAL,
+    COURSES_FILE,
+    USERS_FILE,
+    TRANSACTIONS_FILE,
+    TEACHERS_FILE
 )
 from .feature_engineering import engineer_learner_features, get_clustering_feature_matrix
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
+
+_CLUSTERING_MODEL_FILES = (
+    "feature_scaler.joblib",
+    "kmeans_model.joblib",
+    "pca_2d.joblib",
+    "pca_3d.joblib",
+    "feature_column_names.joblib",
+)
+
+
+def _source_data_signature() -> Dict[str, Dict[str, int]]:
+    source_files = (COURSES_FILE, USERS_FILE, TRANSACTIONS_FILE, TEACHERS_FILE)
+    return {
+        path.name: {
+            "size": path.stat().st_size,
+            "modified_ns": path.stat().st_mtime_ns,
+        }
+        for path in source_files
+    }
+
+
+def clustering_artifacts_are_current() -> bool:
+    """Return whether saved clustering outputs were built from current source data."""
+    required_artifacts = (
+        CLUSTERED_USERS_FILE,
+        CLUSTER_SUMMARY_FILE,
+        *(MODELS_DIR / name for name in _CLUSTERING_MODEL_FILES),
+        CLUSTERING_METADATA_FILE,
+    )
+    if not all(path.is_file() for path in required_artifacts):
+        return False
+
+    try:
+        with open(CLUSTERING_METADATA_FILE, "r", encoding="utf-8") as metadata_file:
+            metadata = json.load(metadata_file)
+        return metadata["source_data"] == _source_data_signature()
+    except (FileNotFoundError, JSONDecodeError, KeyError, TypeError):
+        return False
 
 
 def evaluate_cluster_range(X: pd.DataFrame, k_min: int = 2, k_max: int = 8) -> pd.DataFrame:
@@ -184,6 +228,8 @@ def train_clustering_pipeline(n_clusters: int = DEFAULT_N_CLUSTERS) -> Tuple[pd.
     features_df.to_csv(CLUSTERED_USERS_FILE, index=False)
     with open(CLUSTER_SUMMARY_FILE, "w") as f:
         json.dump(personas, f, indent=2)
+    with open(CLUSTERING_METADATA_FILE, "w", encoding="utf-8") as metadata_file:
+        json.dump({"source_data": _source_data_signature()}, metadata_file, indent=2)
 
     logger.info(f"Clustering complete. Models saved to {MODELS_DIR}, dataset saved to {CLUSTERED_USERS_FILE}")
     return features_df, personas

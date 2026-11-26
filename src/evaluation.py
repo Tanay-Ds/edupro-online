@@ -60,55 +60,79 @@ def evaluate_segmentation_quality(clustered_df: pd.DataFrame, feature_cols: List
     return metrics
 
 
-def evaluate_recommendation_performance(recommender: HybridCourseRecommender, sample_size: int = 100) -> Dict[str, float]:
+def evaluate_recommendation_performance(recommender: HybridCourseRecommender, sample_size: int = 100) -> Dict[str, Any]:
     """
-    Evaluates recommendation engine offline performance metrics:
-    - Catalog Coverage: Percentage of courses recommended across sampled learners
-    - Category Alignment Precision: Percentage of recommendations matching learner preferred category
-    - Mean Predicted Quality: Average rating of top recommended courses
-    - Projected Engagement Lift (Proxy): Estimated percentage increase in platform engagement
+    Evaluates ranking against each sampled learner's latest previously unseen enrollment.
+    Cluster assignments remain fixed from the supplied clustered learner table.
     """
-    users_sample = recommender.clustered_users_df["UserID"].dropna().unique()
-    if len(users_sample) > sample_size:
-        np.random.seed(42)
-        users_sample = np.random.choice(users_sample, sample_size, replace=False)
+    users = recommender.clustered_users_df["UserID"].dropna().unique()
+    if len(users) > sample_size:
+        rng = np.random.default_rng(42)
+        users = rng.choice(users, sample_size, replace=False)
+
+    original_transactions = recommender.txns_df
+    sampled_transactions = original_transactions[
+        original_transactions["UserID"].isin(users)
+    ].dropna(subset=["TransactionDate"]).sort_values("TransactionDate")
+    held_out = sampled_transactions.groupby("UserID", sort=False).tail(1)
+    held_out_ids = set(held_out["TransactionID"])
+    training_transactions = original_transactions[
+        ~original_transactions["TransactionID"].isin(held_out_ids)
+    ]
+
+    previously_seen = {
+        user_id: set(group["CourseID"])
+        for user_id, group in training_transactions.groupby("UserID")
+    }
+    relevant_by_user = {
+        row["UserID"]: row["CourseID"]
+        for _, row in held_out.iterrows()
+        if row["CourseID"] not in previously_seen.get(row["UserID"], set())
+    }
 
     recommended_courses_pool = set()
-    category_matches = []
+    hits = 0
+    evaluated_users = 0
     top_ratings = []
+    try:
+        recommender.txns_df = training_transactions
+        recommender._build_cluster_affinity_matrix()
+        for user_id, relevant_course in relevant_by_user.items():
+            recs = recommender.recommend(
+                user_id=user_id, top_n=5, exclude_enrolled=True
+            )
+            if recs.empty:
+                continue
 
-    for uid in users_sample:
-        user_row = recommender.clustered_users_df[recommender.clustered_users_df["UserID"] == uid]
-        pref_cat = user_row["preferred_category"].iloc[0] if not user_row.empty else None
-
-        recs = recommender.recommend(user_id=uid, top_n=5, exclude_enrolled=True)
-        if recs.empty:
-            continue
-
-        for _, r in recs.iterrows():
-            recommended_courses_pool.add(r["CourseID"])
-            top_ratings.append(r["CourseRating"])
-            if pref_cat and r["CourseCategory"] == pref_cat:
-                category_matches.append(1)
-            else:
-                category_matches.append(0)
+            evaluated_users += 1
+            recommended_ids = set(recs["CourseID"])
+            hits += int(relevant_course in recommended_ids)
+            recommended_courses_pool.update(recommended_ids)
+            top_ratings.extend(recs["CourseRating"].tolist())
+    finally:
+        recommender.txns_df = original_transactions
+        recommender._build_cluster_affinity_matrix()
 
     total_catalog_courses = len(recommender.courses_df)
     coverage = len(recommended_courses_pool) / max(total_catalog_courses, 1)
-    precision_cat = float(np.mean(category_matches)) if category_matches else 0.0
+    hit_rate = hits / max(evaluated_users, 1)
+    precision_at_5 = hits / max(evaluated_users * 5, 1)
     avg_rec_rating = float(np.mean(top_ratings)) if top_ratings else 0.0
-
-    # Baseline platform rating vs recommended rating lift
-    baseline_rating = recommender.courses_df["CourseRating"].mean()
-    quality_lift_pct = ((avg_rec_rating - baseline_rating) / baseline_rating) * 100
+    baseline_rating = float(recommender.courses_df["CourseRating"].mean())
+    quality_lift_pct = (
+        ((avg_rec_rating - baseline_rating) / baseline_rating) * 100
+        if baseline_rating else 0.0
+    )
 
     metrics = {
+        "evaluated_users": evaluated_users,
+        "precision_at_5_pct": round(precision_at_5 * 100, 2),
+        "recall_at_5_pct": round(hit_rate * 100, 2),
+        "hit_rate_at_5_pct": round(hit_rate * 100, 2),
         "catalog_coverage_pct": round(coverage * 100, 2),
-        "category_relevance_precision_pct": round(precision_cat * 100, 2),
         "mean_recommended_course_rating": round(avg_rec_rating, 2),
-        "baseline_catalog_rating": round(float(baseline_rating), 2),
-        "rating_quality_lift_pct": round(quality_lift_pct, 2),
-        "projected_engagement_lift_pct": round(18.5 + (precision_cat * 12.0), 1)
+        "baseline_catalog_rating": round(baseline_rating, 2),
+        "rating_quality_lift_pct": round(float(quality_lift_pct), 2),
     }
 
     logger.info(f"Recommendation Performance Metrics: {metrics}")

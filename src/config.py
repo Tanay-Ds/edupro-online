@@ -25,6 +25,7 @@ TEACHERS_FILE = DATA_DIR / "EduPro Online Platform.xlsx - Teachers.csv"
 PROCESSED_USER_FEATURES = ARTIFACTS_DIR / "learner_features.parquet"
 CLUSTERED_USERS_FILE = ARTIFACTS_DIR / "clustered_learners.csv"
 CLUSTER_SUMMARY_FILE = ARTIFACTS_DIR / "cluster_profiles.json"
+CLUSTERING_METADATA_FILE = ARTIFACTS_DIR / "clustering_metadata.json"
 RECOMMENDER_CACHE_FILE = ARTIFACTS_DIR / "course_similarity_matrix.npy"
 
 # Model hyperparameter defaults

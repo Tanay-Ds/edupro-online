@@ -22,7 +22,11 @@ from src.config import (
     TEACHERS_FILE
 )
 from src.data_loader import load_raw_data
-from src.clustering import train_clustering_pipeline, evaluate_cluster_range
+from src.clustering import (
+    clustering_artifacts_are_current,
+    train_clustering_pipeline,
+    evaluate_cluster_range,
+)
 from src.feature_engineering import engineer_learner_features, get_clustering_feature_matrix
 from src.recommender import HybridCourseRecommender
 from src.evaluation import evaluate_segmentation_quality, evaluate_recommendation_performance
@@ -135,7 +139,7 @@ st.markdown("""
 def get_cached_data():
     courses_df, users_df, txns_df, teachers_df = load_raw_data()
     
-    if not CLUSTERED_USERS_FILE.exists() or not CLUSTER_SUMMARY_FILE.exists():
+    if not clustering_artifacts_are_current():
         clustered_df, personas = train_clustering_pipeline()
     else:
         clustered_df = pd.read_csv(CLUSTERED_USERS_FILE)
@@ -440,8 +444,8 @@ elif tab_choice == "📊 Platform & Content Analytics":
 
     k4.markdown(f"""
     <div class="metric-card">
-        <div class="metric-label">Projected Lift</div>
-        <div class="metric-value">+{rec_metrics['projected_engagement_lift_pct']}%</div>
+        <div class="metric-label">Holdout Hit Rate@5</div>
+        <div class="metric-value">{rec_metrics['hit_rate_at_5_pct']}%</div>
     </div>
     """, unsafe_allow_html=True)
 
@@ -475,10 +479,11 @@ elif tab_choice == "📊 Platform & Content Analytics":
     # 3. Model Validation Summary Table
     st.markdown("#### 🔬 Mathematical Validation Summary")
     val_table = pd.DataFrame([
-        {"Validation Dimension": "Clustering Silhouette Score", "Value": f"{seg_metrics['silhouette_score']}", "Status": "Optimal partition (k=4)"},
-        {"Validation Dimension": "Davies-Bouldin Index", "Value": f"{seg_metrics['davies_bouldin_index']}", "Status": "Well-separated clusters"},
+        {"Validation Dimension": "Clustering Silhouette Score", "Value": f"{seg_metrics['silhouette_score']}", "Status": "Higher is better; interpret with dataset context"},
+        {"Validation Dimension": "Davies-Bouldin Index", "Value": f"{seg_metrics['davies_bouldin_index']}", "Status": "Lower is better; four clusters are configured"},
+        {"Validation Dimension": "Holdout Hit Rate@5", "Value": f"{rec_metrics['hit_rate_at_5_pct']}%", "Status": f"{rec_metrics['evaluated_users']} learners with one latest enrollment held out"},
+        {"Validation Dimension": "Holdout Precision@5", "Value": f"{rec_metrics['precision_at_5_pct']}%", "Status": "Latest unseen enrollment retrieved in top five"},
         {"Validation Dimension": "Mean Recommended Course Rating", "Value": f"{rec_metrics['mean_recommended_course_rating']} ★", "Status": "High quality assurance"},
         {"Validation Dimension": "Catalog Coverage", "Value": f"{rec_metrics['catalog_coverage_pct']}%", "Status": "Long-tail course discovery"},
-        {"Validation Dimension": "Estimated Engagement Lift", "Value": f"+{rec_metrics['projected_engagement_lift_pct']}%", "Status": "Platform retention boost"}
     ])
     st.dataframe(val_table, use_container_width=True, hide_index=True)
