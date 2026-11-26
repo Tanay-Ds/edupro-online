@@ -2,6 +2,10 @@
 
 An end-to-end machine learning platform for unsupervised learner segmentation and cluster-aware course recommendations for EduPro Online Platform.
 
+## Live Demo
+
+[Open the EduPro Learner Intelligence dashboard](https://edupro-online.onrender.com/)
+
 ---
 
 ## 📌 Project Overview
