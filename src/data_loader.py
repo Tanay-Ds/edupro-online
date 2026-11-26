@@ -2,6 +2,7 @@ import logging
 from typing import Dict, Tuple
 import pandas as pd
 from .config import COURSES_FILE, USERS_FILE, TRANSACTIONS_FILE, TEACHERS_FILE
+from .database import get_database_engine, load_database_data
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
@@ -9,13 +10,38 @@ logger = logging.getLogger(__name__)
 
 def load_raw_data() -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """
-    Loads raw CSV files for Users, Courses, Transactions, and Teachers
-    with appropriate datatype parsing and basic hygiene checks.
+    Loads datasets from PostgreSQL when configured, otherwise from CSV files.
     """
-    logger.info("Loading EduPro datasets from disk...")
+    logger.info("Loading EduPro datasets...")
 
-    # 1. Load Courses
-    courses_df = pd.read_csv(COURSES_FILE)
+    def load_csv_data():
+        return (
+            pd.read_csv(COURSES_FILE),
+            pd.read_csv(USERS_FILE),
+            pd.read_csv(TRANSACTIONS_FILE),
+            pd.read_csv(TEACHERS_FILE),
+        )
+
+    engine = get_database_engine()
+    if engine is None:
+        courses_df, users_df, transactions_df, teachers_df = load_csv_data()
+    else:
+        courses_df, users_df, transactions_df, teachers_df = load_database_data(
+            engine, lambda: _normalize_raw_data(*load_csv_data())
+        )
+
+    return _normalize_raw_data(
+        courses_df, users_df, transactions_df, teachers_df
+    )
+
+
+def _normalize_raw_data(
+    courses_df: pd.DataFrame,
+    users_df: pd.DataFrame,
+    transactions_df: pd.DataFrame,
+    teachers_df: pd.DataFrame,
+) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Apply the shared type conversions to CSV- and database-backed data."""
     courses_df["CourseID"] = courses_df["CourseID"].astype(str).str.strip()
     courses_df["CourseName"] = courses_df["CourseName"].astype(str).str.strip()
     courses_df["CourseCategory"] = courses_df["CourseCategory"].astype(str).str.strip()
@@ -25,16 +51,12 @@ def load_raw_data() -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFr
     courses_df["CourseDuration"] = pd.to_numeric(courses_df["CourseDuration"], errors="coerce").fillna(0.0)
     courses_df["CourseRating"] = pd.to_numeric(courses_df["CourseRating"], errors="coerce").fillna(0.0)
 
-    # 2. Load Users
-    users_df = pd.read_csv(USERS_FILE)
     users_df["UserID"] = users_df["UserID"].astype(str).str.strip()
     users_df["UserName"] = users_df["UserName"].astype(str).str.strip()
     users_df["Age"] = pd.to_numeric(users_df["Age"], errors="coerce")
     users_df["Gender"] = users_df["Gender"].astype(str).str.strip()
     users_df["Email"] = users_df["Email"].astype(str).str.strip()
 
-    # 3. Load Teachers
-    teachers_df = pd.read_csv(TEACHERS_FILE)
     teachers_df["TeacherID"] = teachers_df["TeacherID"].astype(str).str.strip()
     teachers_df["TeacherName"] = teachers_df["TeacherName"].astype(str).str.strip()
     teachers_df["Age"] = pd.to_numeric(teachers_df["Age"], errors="coerce")
@@ -43,8 +65,6 @@ def load_raw_data() -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFr
     teachers_df["YearsOfExperience"] = pd.to_numeric(teachers_df["YearsOfExperience"], errors="coerce").fillna(0)
     teachers_df["TeacherRating"] = pd.to_numeric(teachers_df["TeacherRating"], errors="coerce").fillna(0.0)
 
-    # 4. Load Transactions
-    transactions_df = pd.read_csv(TRANSACTIONS_FILE)
     transactions_df["TransactionID"] = transactions_df["TransactionID"].astype(str).str.strip()
     transactions_df["UserID"] = transactions_df["UserID"].astype(str).str.strip()
     transactions_df["CourseID"] = transactions_df["CourseID"].astype(str).str.strip()
@@ -52,9 +72,9 @@ def load_raw_data() -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFr
     transactions_df["PaymentMethod"] = transactions_df["PaymentMethod"].astype(str).str.strip()
     transactions_df["Amount"] = pd.to_numeric(transactions_df["Amount"], errors="coerce").fillna(0.0)
     
-    # Parse transaction dates with dayfirst=True
+    # Accept both the bundled day-first CSV strings and database date values.
     transactions_df["TransactionDate"] = pd.to_datetime(
-        transactions_df["TransactionDate"], format="%d/%m/%Y", errors="coerce"
+        transactions_df["TransactionDate"], dayfirst=True, errors="coerce"
     )
 
     logger.info(
