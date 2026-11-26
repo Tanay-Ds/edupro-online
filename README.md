@@ -68,10 +68,12 @@ streamlit run app/main.py
 Open your browser at `http://localhost:8501`.
 
 ### Deploy on Render
-This repository includes a Render Blueprint in `render.yaml`. In Render, create a new Blueprint from this GitHub repository and select an instance plan appropriate for the app's memory needs. Render will install `requirements.txt` and run Streamlit on the assigned port. The first launch may retrain clustering artifacts if they are missing or were created from different source data.
+This repository includes a Render Blueprint in `render.yaml`, configured for Render's free web-service plan. Free web services can spin down when idle, so the first request after inactivity may take longer. Render will install `requirements.txt` and run Streamlit on the assigned port. The first launch may retrain clustering artifacts if they are missing or were created from different source data.
 
 ### Optional Render PostgreSQL
 Create a PostgreSQL database in Render and set `DATABASE_URL` on the web service to its internal connection URL. When configured, the app creates the required tables and seeds an empty database from the bundled CSV files on first use. If `DATABASE_URL` is unset, the app continues to load the CSV files. Keep the connection URL in Render environment settings, not in source control.
+
+Render's free PostgreSQL databases expire after 30 days. Choose a paid database plan if you need long-term persistent database storage.
 
 ---
 
